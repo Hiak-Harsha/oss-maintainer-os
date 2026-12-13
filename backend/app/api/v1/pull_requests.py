@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.security import ActionLevel, TokenVault, get_current_actor, get_token_vault
 from app.db.session import get_db
-from app.integrations.github_client import GitHubClient
+from app.integrations.github_bot import post_pr_advisory_comment
+from app.integrations.github_client import GitHubAPIError, GitHubClient
 from app.models.contribution import PRReview, PullRequest
 from app.models.repository import Repository
 from app.modules.pull_requests.service import analyze_pull_request, record_pr_review
@@ -147,3 +148,42 @@ def submit_pr_review(
     )
     db.commit()
     return review
+
+
+class PostCommentRequest(BaseModel):
+    approved: bool = False
+    comment_body: str | None = None
+
+
+@router.post("/pull-requests/{pr_id}/post-comment")
+async def post_pr_comment_as_bot(
+    pr_id: int,
+    payload: PostCommentRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    vault: TokenVault = Depends(get_token_vault),
+    actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    """Post an approved advisory review comment onto GitHub PR."""
+    pr = db.get(PullRequest, pr_id)
+    if not pr:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pull request not found")
+    repo = db.get(Repository, pr.repository_id)
+    if not repo:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+    token = resolve_github_token(db, settings, vault, connection_id=repo.connection_id)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="GitHub token required")
+    client = GitHubClient(token=token, base_url=settings.github_api_url)
+    try:
+        return await post_pr_advisory_comment(
+            db,
+            repo,
+            pr,
+            client=client,
+            approved=payload.approved,
+            comment_body=payload.comment_body,
+            actor=actor,
+        )
+    except GitHubAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc

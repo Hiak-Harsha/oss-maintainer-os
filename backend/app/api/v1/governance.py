@@ -9,8 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.security import ActionLevel, get_current_actor
+from app.core.security import ActionLevel, TokenVault, get_current_actor, get_token_vault
 from app.db.session import get_db
+from app.integrations.github_bot import apply_governance_pr
+from app.integrations.github_client import GitHubAPIError, GitHubClient
 from app.models.governance import GovernancePolicy, PolicyVersion
 from app.models.repository import Repository
 from app.modules.governance.checkpoints import (
@@ -23,7 +25,7 @@ from app.modules.governance.service import (
     generate_governance_previews,
     update_policy,
 )
-from app.modules.registry.service import record_audit_event
+from app.modules.registry.service import record_audit_event, resolve_github_token
 
 router = APIRouter(tags=["governance"])
 
@@ -72,6 +74,12 @@ class PolicyVersionOut(BaseModel):
 
 class PreviewRequest(BaseModel):
     files: list[str] | None = None
+
+
+class ApplyPRRequest(BaseModel):
+    approved: bool = False
+    files: list[str] | None = None
+    branch_name: str = "chore/ossm-governance-pack"
 
 
 @router.post("/policies", response_model=PolicyOut, status_code=status.HTTP_201_CREATED)
@@ -169,6 +177,37 @@ def preview_governance_files(
     )
     db.commit()
     return {"repository_id": repo.id, "full_name": repo.full_name, "previews": previews}
+
+
+@router.post("/repositories/{repo_id}/governance/apply-pr")
+async def apply_governance_as_pr(
+    repo_id: int,
+    payload: ApplyPRRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    vault: TokenVault = Depends(get_token_vault),
+    actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    """Open an approved draft Pull Request on GitHub with missing governance files."""
+    repo = db.get(Repository, repo_id)
+    if not repo or repo.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+    token = resolve_github_token(db, settings, vault, connection_id=repo.connection_id)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="GitHub token required for bot PR apply")
+    client = GitHubClient(token=token, base_url=settings.github_api_url)
+    try:
+        return await apply_governance_pr(
+            db,
+            repo,
+            client=client,
+            approved=payload.approved,
+            files=payload.files,
+            branch_name=payload.branch_name,
+            actor=actor,
+        )
+    except GitHubAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.get("/repositories/{repo_id}/checkpoints")

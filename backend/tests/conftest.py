@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 os.environ["OSSM_ENCRYPTION_KEY"] = Fernet.generate_key().decode("utf-8")
 os.environ["OSSM_DEBUG"] = "true"
 os.environ["OSSM_DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["OSSM_SCHEDULER_ENABLED"] = "false"
 
 import app.models  # noqa: E402, F401
 from app.db.base import Base  # noqa: E402

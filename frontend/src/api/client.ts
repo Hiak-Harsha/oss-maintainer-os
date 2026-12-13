@@ -217,6 +217,29 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ approved: true }),
     }),
+  getSchedulerStatus: () =>
+    request<{ enabled: boolean; running: boolean; interval_seconds: number; runs_count: number; last_run_at: string | null }>('/scheduler/status'),
+  runSchedulerNow: () => request<{ repositories_processed: number; regressions_detected: number }>('/scheduler/run-now', { method: 'POST' }),
+  applyGovernancePR: (repoId: number) =>
+    request<{ status: string; pr_url: string | null; files_committed: string[] }>(`/repositories/${repoId}/governance/apply-pr`, {
+      method: 'POST',
+      body: JSON.stringify({ approved: true }),
+    }),
+  postPRComment: (prId: number) =>
+    request<{ status: string; comment_url: string | null }>(`/pull-requests/${prId}/post-comment`, {
+      method: 'POST',
+      body: JSON.stringify({ approved: true }),
+    }),
+  getIssueMentorship: (issueId: number) =>
+    request<{
+      issue_number: number;
+      title: string;
+      problem_explanation: string;
+      relevant_locations: string[];
+      suggested_investigation: string[];
+      expected_tests: string[];
+      acceptance_criteria: string[];
+    }>(`/issues/${issueId}/mentorship`),
   queryCommandCenter: (query: string) =>
     request<CommandResponse>('/command-center/query', {
       method: 'POST',

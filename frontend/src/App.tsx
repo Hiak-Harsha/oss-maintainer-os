@@ -78,6 +78,17 @@ export default function App() {
   const [executions, setExecutions] = useState<WorkflowExecutionItem[]>([]);
   const [previews, setPreviews] = useState<Array<{ path: string; action: string; content: string }>>([]);
   const [orgReports, setOrgReports] = useState<OrgCheckpointReport[]>([]);
+  const [schedulerRunning, setSchedulerRunning] = useState(false);
+  const [botFeedback, setBotFeedback] = useState<string | null>(null);
+  const [mentorshipModal, setMentorshipModal] = useState<{
+    issue_number: number;
+    title: string;
+    problem_explanation: string;
+    relevant_locations: string[];
+    suggested_investigation: string[];
+    expected_tests: string[];
+    acceptance_criteria: string[];
+  } | null>(null);
 
   const [cmdQuery, setCmdQuery] = useState('Which repository needs attention today?');
   const [cmdResult, setCmdResult] = useState<CommandResponse | null>(null);
@@ -93,7 +104,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [ov, rp, iss, prList, contribs, notifs, wfs, execs] = await Promise.all([
+      const [ov, rp, iss, prList, contribs, notifs, wfs, execs, sched] = await Promise.all([
         api.getOverview(),
         api.listRepos(),
         api.listIssues(),
@@ -102,7 +113,9 @@ export default function App() {
         api.listNotifications(),
         api.listWorkflows(),
         api.listExecutions(),
+        api.getSchedulerStatus().catch(() => ({ enabled: false, running: false })),
       ]);
+      setSchedulerRunning(sched.running || sched.enabled);
       setOverview(ov);
       setRepos(rp);
       setIssues(iss);
@@ -235,6 +248,14 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                schedulerRunning ? 'bg-emerald-100 text-emerald-800' : 'bg-[#F1F0EC] text-[#52525B]'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${schedulerRunning ? 'bg-emerald-600' : 'bg-zinc-400'}`} />
+              {schedulerRunning ? 'Daemon Active' : 'Daemon Idle'}
+            </span>
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
@@ -506,7 +527,16 @@ export default function App() {
                       </p>
                       {i.recommended_action && <p className="text-xs text-[#1E3A5F] mt-0.5">{i.recommended_action}</p>}
                     </div>
-                    <span className="rounded bg-[#F1F0EC] px-2.5 py-1 text-xs font-medium uppercase">{i.severity}</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void api.getIssueMentorship(i.id).then(setMentorshipModal)}
+                        className="rounded-[8px] border border-[#E4E4E0] bg-white px-2.5 py-1 text-xs hover:border-[#1E3A5F]"
+                      >
+                        Mentorship Guide
+                      </button>
+                      <span className="rounded bg-[#F1F0EC] px-2.5 py-1 text-xs font-medium uppercase">{i.severity}</span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -541,6 +571,18 @@ export default function App() {
                           className="rounded-[8px] bg-[#1E3A5F] px-3 py-1.5 text-xs text-white"
                         >
                           Analyze PR
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void api
+                              .postPRComment(pr.id)
+                              .then((r) => setBotFeedback(`Bot comment ${r.status}: ${r.comment_url ?? ''}`))
+                              .catch((e) => setError(e instanceof Error ? e.message : 'Comment failed'))
+                          }
+                          className="rounded-[8px] border border-[#E4E4E0] bg-white px-3 py-1.5 text-xs hover:border-[#1E3A5F]"
+                        >
+                          Post Bot Comment
                         </button>
                       </div>
                     </div>
@@ -625,16 +667,35 @@ export default function App() {
             <div className="flex items-center justify-between">
               <h2 className="editorial-heading text-lg font-semibold">Governance Standards & Configuration Previews</h2>
               {selectedRepoId && (
-                <button
-                  type="button"
-                  onClick={() => void handlePreviewGovernance(selectedRepoId)}
-                  className="flex items-center gap-2 rounded-[10px] bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white"
-                >
-                  <FileCode2 className="h-4 w-4" />
-                  <span>Generate Config Previews</span>
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handlePreviewGovernance(selectedRepoId)}
+                    className="flex items-center gap-2 rounded-[10px] border border-[#E4E4E0] bg-[#F8F7F4] px-3.5 py-2 text-xs font-medium hover:border-[#1E3A5F]"
+                  >
+                    <FileCode2 className="h-4 w-4" />
+                    <span>Generate Config Previews</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void api
+                        .applyGovernancePR(selectedRepoId)
+                        .then((r) => setBotFeedback(`Governance Bot: ${r.status} ${r.pr_url ?? ''}`))
+                        .catch((e) => setError(e instanceof Error ? e.message : 'Bot PR failed'))
+                    }
+                    className="rounded-[10px] bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white"
+                  >
+                    Open Draft PR on GitHub
+                  </button>
+                </div>
               )}
             </div>
+            {botFeedback && (
+              <div className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900">
+                {botFeedback}
+              </div>
+            )}
             {previews.length === 0 ? (
               <p className="text-sm text-[#52525B]">
                 Click &ldquo;Generate Config Previews&rdquo; to inspect generated CONTRIBUTING.md, SECURITY.md, templates, and CI workflows before applying.
@@ -934,6 +995,40 @@ export default function App() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Mentorship Guide Modal */}
+      {mentorshipModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+          <div className="w-full max-w-lg rounded-[12px] border border-[#E4E4E0] bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="editorial-heading text-lg font-semibold">
+                Mentorship Guide — #{mentorshipModal.issue_number}
+              </h3>
+              <button type="button" onClick={() => setMentorshipModal(null)}>
+                <X className="h-4 w-4 text-[#52525B]" />
+              </button>
+            </div>
+            <p className="text-sm font-medium">{mentorshipModal.title}</p>
+            <p className="text-xs text-[#52525B]">{mentorshipModal.problem_explanation}</p>
+            <div>
+              <p className="text-xs font-semibold uppercase text-[#52525B]">Suggested Investigation</p>
+              <ul className="mt-1 list-disc pl-5 text-xs text-[#18181B]">
+                {mentorshipModal.suggested_investigation.map((s, idx) => (
+                  <li key={idx}>{s}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase text-[#52525B]">Acceptance Criteria</p>
+              <ul className="mt-1 list-disc pl-5 text-xs text-[#18181B]">
+                {mentorshipModal.acceptance_criteria.map((a, idx) => (
+                  <li key={idx}>{a}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       )}
     </div>

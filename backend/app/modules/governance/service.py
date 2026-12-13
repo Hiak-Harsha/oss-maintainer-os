@@ -297,6 +297,14 @@ def generate_governance_previews(
             "  - type: textarea\n    id: expected\n    attributes:\n      label: Expected vs Actual Behavior\n    validations:\n      required: true\n"
         ),
         ".github/CODEOWNERS": f"* @{repo.owner}\n",
+        ".github/dependabot.yml": (
+            "version: 2\n"
+            "updates:\n"
+            "  - package-ecosystem: pip\n"
+            "    directory: /\n"
+            "    schedule:\n"
+            "      interval: weekly\n"
+        ),
         ".github/workflows/ci.yml": ci_content,
     }
 

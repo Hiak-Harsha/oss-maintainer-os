@@ -1,5 +1,6 @@
 """FastAPI application entrypoint for OSS Maintainer OS."""
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,6 +12,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.base import Base
 from app.db.session import engine
+from app.modules.scheduler.worker import scheduler_loop, scheduler_state
 
 
 @asynccontextmanager
@@ -18,7 +20,20 @@ async def lifespan(_app: FastAPI):
     settings = get_settings()
     configure_logging(debug=settings.debug)
     Base.metadata.create_all(bind=engine)
-    yield
+    scheduler_state.enabled = settings.scheduler_enabled
+    scheduler_state.interval_seconds = settings.scheduler_interval_seconds
+    task: asyncio.Task[None] | None = None
+    if settings.scheduler_enabled:
+        task = asyncio.create_task(scheduler_loop(settings))
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 def create_app() -> FastAPI:

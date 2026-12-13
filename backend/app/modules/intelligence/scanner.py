@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.integrations.github_client import GitHubAPIError, GitHubClient
 from app.models.repository import Repository, RepositoryScan, SecurityFinding
+from app.modules.intelligence.deep_analyzer import analyze_local_python_quality
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +238,22 @@ async def run_repository_scan(
         "has_typecheck": has_typecheck,
         "has_gitignore": ".gitignore" in lower_paths,
     }
+    if repo.local_path and Path(repo.local_path).exists() and "python" in stacks:
+        ast_report = analyze_local_python_quality(Path(repo.local_path))
+        quality_metrics["ast_analysis"] = ast_report
+        for unsafe in ast_report.get("unsafe_calls", [])[:5]:
+            db.add(
+                SecurityFinding(
+                    repository_id=repo.id,
+                    source="ast_deep_analyzer",
+                    severity="high",
+                    title=f"Unsafe call {unsafe['call']}",
+                    description=f"Static AST scan detected {unsafe['call']} in {unsafe['file']}:{unsafe['line']}.",
+                    file_path=unsafe["file"],
+                    line_number=unsafe["line"],
+                    remediation="Replace dynamic execution or shell=True with safe parameterized APIs.",
+                )
+            )
 
     structure_summary = {
         "top_level_entries": sorted({p.split("/")[0] for p in rel_paths})[:30],

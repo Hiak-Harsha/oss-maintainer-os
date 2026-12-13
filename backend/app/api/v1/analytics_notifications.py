@@ -9,7 +9,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.core.security import get_current_actor, verify_github_signature
+from app.core.security import (
+    TokenVault,
+    get_current_actor,
+    get_token_vault,
+    verify_github_signature,
+)
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.models.contribution import Contributor
@@ -17,6 +22,7 @@ from app.models.operations import AnalyticsSnapshot, Notification
 from app.models.repository import Repository
 from app.modules.analytics.service import compute_portfolio_overview, compute_repository_analytics
 from app.modules.notifications.service import process_github_webhook
+from app.modules.scheduler.worker import run_reconciliation_cycle, scheduler_state
 
 router = APIRouter(tags=["analytics_notifications"])
 
@@ -165,3 +171,28 @@ async def receive_github_webhook(
         payload=payload,
         settings=settings,
     )
+
+
+@router.get("/scheduler/status")
+def get_scheduler_status(_actor: str = Depends(get_current_actor)) -> dict[str, Any]:
+    """Return always-on background reconciliation daemon status."""
+    return {
+        "enabled": scheduler_state.enabled,
+        "running": scheduler_state.running,
+        "interval_seconds": scheduler_state.interval_seconds,
+        "runs_count": scheduler_state.runs_count,
+        "last_run_at": scheduler_state.last_run_at,
+        "last_summary": scheduler_state.last_summary,
+        "last_error": scheduler_state.last_error,
+    }
+
+
+@router.post("/scheduler/run-now")
+async def trigger_scheduler_now(
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    vault: TokenVault = Depends(get_token_vault),
+    _actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    """Manually trigger one full background reconciliation cycle."""
+    return await run_reconciliation_cycle(db, settings, vault)

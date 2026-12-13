@@ -224,3 +224,65 @@ class GitHubClient:
             if exc.status_code in (403, 404):
                 return None
             raise
+
+    async def _mutate(self, method: str, path: str, json_body: dict[str, Any]) -> dict[str, Any]:
+        """Execute an authorized write request against GitHub REST API."""
+        url = f"{self.base_url}{path}"
+        async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+            resp = await client.request(method, url, headers=self._headers, json=json_body)
+            if resp.status_code >= 400:
+                raise GitHubAPIError(resp.status_code, resp.text[:300])
+            return resp.json() if resp.text else {}
+
+    async def get_branch_sha(self, owner: str, name: str, branch: str) -> str:
+        res = await self._request("GET", f"/repos/{owner}/{name}/git/ref/heads/{branch}")
+        return str((res.data.get("object") or {}).get("sha", ""))
+
+    async def create_branch(self, owner: str, name: str, new_branch: str, from_sha: str) -> dict[str, Any]:
+        return await self._mutate(
+            "POST",
+            f"/repos/{owner}/{name}/git/refs",
+            {"ref": f"refs/heads/{new_branch}", "sha": from_sha},
+        )
+
+    async def upsert_file(
+        self,
+        owner: str,
+        name: str,
+        path: str,
+        content: str,
+        message: str,
+        branch: str,
+    ) -> dict[str, Any]:
+        encoded = base64.b64encode(content.encode("utf-8")).decode("ascii")
+        return await self._mutate(
+            "PUT",
+            f"/repos/{owner}/{name}/contents/{path.lstrip('/')}",
+            {"message": message, "content": encoded, "branch": branch},
+        )
+
+    async def create_pull_request(
+        self,
+        owner: str,
+        name: str,
+        *,
+        title: str,
+        body: str,
+        head: str,
+        base: str,
+        draft: bool = True,
+    ) -> dict[str, Any]:
+        return await self._mutate(
+            "POST",
+            f"/repos/{owner}/{name}/pulls",
+            {"title": title, "body": body, "head": head, "base": base, "draft": draft},
+        )
+
+    async def create_issue_comment(
+        self, owner: str, name: str, issue_number: int, body: str
+    ) -> dict[str, Any]:
+        return await self._mutate(
+            "POST",
+            f"/repos/{owner}/{name}/issues/{issue_number}/comments",
+            {"body": body},
+        )

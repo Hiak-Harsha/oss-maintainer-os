@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     telegram_chat_id: str = ""
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
+    scheduler_enabled: bool = True
+    scheduler_interval_seconds: int = 900
+
     @field_validator("encryption_key", mode="before")
     @classmethod
     def ensure_encryption_key(cls, value: str) -> str:
