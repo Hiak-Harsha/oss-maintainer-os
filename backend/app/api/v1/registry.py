@@ -163,6 +163,45 @@ async def trigger_repository_sync(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
+@router.post("/registry/import-account")
+async def import_account_repositories(
+    include_forks: bool = False,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    vault: TokenVault = Depends(get_token_vault),
+    actor: str = Depends(get_current_actor),
+) -> dict[str, object]:
+    """Import repositories from the active connected GitHub account."""
+    token = resolve_github_token(db, settings, vault)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active GitHub connection configured.",
+        )
+    client = GitHubClient(token=token, base_url=settings.github_api_url)
+    remote_repos = await client.list_user_repositories(per_page=50)
+    imported: list[str] = []
+    for item in remote_repos:
+        if not include_forks and item.get("fork"):
+            continue
+        owner_login = (item.get("owner") or {}).get("login")
+        repo_name = item.get("name")
+        if not owner_login or not repo_name:
+            continue
+        repo = await register_repository(
+            db,
+            RepositoryRegister(
+                owner=owner_login,
+                name=repo_name,
+                sync_immediately=False,
+            ),
+            client=client,
+            actor=actor,
+        )
+        imported.append(repo.full_name)
+    return {"imported_count": len(imported), "repositories": imported}
+
+
 @router.get("/audit-events", response_model=list[AuditEventOut])
 def list_audit_events(
     limit: int = Query(default=50, ge=1, le=200),

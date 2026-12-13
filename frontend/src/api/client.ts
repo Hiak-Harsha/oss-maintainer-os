@@ -157,9 +157,33 @@ export interface CommandResponse {
   confidence: number;
 }
 
+export interface OrgCheckpointReport {
+  repository_id: number;
+  full_name: string;
+  has_active_contributions: boolean;
+  checkpoints_passed: number;
+  checkpoints_total: number;
+  org_compliant: boolean;
+  compliance_rate: number;
+  approval_execution_id: number | null;
+  checkpoints: Array<{
+    id: string;
+    name: string;
+    passed: boolean;
+    evidence: string;
+    remediation: string;
+  }>;
+}
+
 export const api = {
   getOverview: () => request<PortfolioOverview>('/analytics/overview'),
   listRepos: () => request<Repository[]>('/repositories'),
+  importAccountRepos: () => request<{ imported_count: number; repositories: string[] }>('/registry/import-account', { method: 'POST' }),
+  enforceOrgCheckpoints: (contributionsOnly = false) =>
+    request<{ total_evaluated: number; org_compliant_count: number; non_compliant_count: number; reports: OrgCheckpointReport[] }>(
+      `/organizations/enforce-checkpoints?contributions_only=${contributionsOnly}`,
+      { method: 'POST' }
+    ),
   registerRepo: (payload: { owner: string; name: string; local_path?: string; category?: string }) =>
     request<Repository>('/repositories', { method: 'POST', body: JSON.stringify(payload) }),
   syncRepo: (id: number) => request(`/repositories/${id}/sync`, { method: 'POST' }),

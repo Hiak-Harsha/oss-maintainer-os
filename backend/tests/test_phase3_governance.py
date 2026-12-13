@@ -63,3 +63,14 @@ def test_policy_versioning_compliance_and_preview(client: TestClient, db_session
     ).json()
     assert len(prev["previews"]) == 2
     assert "pytest" in prev["previews"][1]["content"]
+
+    cp_res = client.post(f"/api/v1/repositories/{repo.id}/checkpoints/enforce")
+    assert cp_res.status_code == 200
+    cp_data = cp_res.json()
+    assert cp_data["checkpoints_total"] == 6
+    assert cp_data["org_compliant"] is False
+    assert cp_data["approval_execution_id"] is not None
+
+    org_res = client.post("/api/v1/organizations/enforce-checkpoints?contributions_only=true")
+    assert org_res.status_code == 200
+    assert org_res.json()["total_evaluated"] == 1

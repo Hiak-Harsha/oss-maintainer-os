@@ -8,10 +8,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.core.security import ActionLevel, get_current_actor
 from app.db.session import get_db
 from app.models.governance import GovernancePolicy, PolicyVersion
 from app.models.repository import Repository
+from app.modules.governance.checkpoints import (
+    enforce_org_checkpoints_for_repo,
+    evaluate_org_checkpoints,
+)
 from app.modules.governance.service import (
     create_policy,
     evaluate_compliance,
@@ -164,3 +169,52 @@ def preview_governance_files(
     )
     db.commit()
     return {"repository_id": repo.id, "full_name": repo.full_name, "previews": previews}
+
+
+@router.get("/repositories/{repo_id}/checkpoints")
+def get_repository_checkpoints(
+    repo_id: int,
+    db: Session = Depends(get_db),
+    _actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    repo = db.get(Repository, repo_id)
+    if not repo or repo.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+    return evaluate_org_checkpoints(db, repo)
+
+
+@router.post("/repositories/{repo_id}/checkpoints/enforce")
+async def enforce_repository_checkpoints(
+    repo_id: int,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    repo = db.get(Repository, repo_id)
+    if not repo or repo.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+    return await enforce_org_checkpoints_for_repo(db, repo, settings=settings, actor=actor)
+
+
+@router.post("/organizations/enforce-checkpoints")
+async def enforce_all_org_checkpoints(
+    contributions_only: bool = False,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    """Run org-wide checkpoint enforcement across all connected repositories."""
+    repos = list(db.scalars(select(Repository).where(Repository.is_deleted.is_(False))))
+    reports: list[dict[str, Any]] = []
+    for repo in repos:
+        report = await enforce_org_checkpoints_for_repo(db, repo, settings=settings, actor=actor)
+        if contributions_only and not report["has_active_contributions"]:
+            continue
+        reports.append(report)
+    compliant = sum(1 for r in reports if r["org_compliant"])
+    return {
+        "total_evaluated": len(reports),
+        "org_compliant_count": compliant,
+        "non_compliant_count": len(reports) - compliant,
+        "reports": reports,
+    }

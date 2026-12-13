@@ -26,6 +26,7 @@ import {
   ContributorItem,
   IssueItem,
   NotificationItem,
+  OrgCheckpointReport,
   PortfolioOverview,
   PullRequestItem,
   ReadinessAssessment,
@@ -76,6 +77,7 @@ export default function App() {
   const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
   const [executions, setExecutions] = useState<WorkflowExecutionItem[]>([]);
   const [previews, setPreviews] = useState<Array<{ path: string; action: string; content: string }>>([]);
+  const [orgReports, setOrgReports] = useState<OrgCheckpointReport[]>([]);
 
   const [cmdQuery, setCmdQuery] = useState('Which repository needs attention today?');
   const [cmdResult, setCmdResult] = useState<CommandResponse | null>(null);
@@ -183,6 +185,20 @@ export default function App() {
       setPreviews(res.previews);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate governance previews');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEnforceOrgCheckpoints = async (contributionsOnly: boolean) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.enforceOrgCheckpoints(contributionsOnly);
+      setOrgReports(res.reports);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Org checkpoint enforcement failed');
     } finally {
       setLoading(false);
     }
@@ -341,7 +357,16 @@ export default function App() {
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-5 lg:col-span-1">
-                <h2 className="editorial-heading mb-4 text-lg font-semibold">Repository Inventory</h2>
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h2 className="editorial-heading text-lg font-semibold">Repository Inventory</h2>
+                  <button
+                    type="button"
+                    onClick={() => void api.importAccountRepos().then(loadAll)}
+                    className="rounded-[8px] border border-[#E4E4E0] bg-[#F8F7F4] px-2.5 py-1 text-xs font-medium hover:border-[#1E3A5F]"
+                  >
+                    Import Account
+                  </button>
+                </div>
                 <div className="space-y-3">
                   {repos.map((r) => (
                     <div
@@ -537,7 +562,66 @@ export default function App() {
 
         {/* 6. GOVERNANCE */}
         {screen === 'governance' && (
-          <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6 space-y-5">
+          <div className="space-y-6">
+            <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="editorial-heading text-lg font-semibold">Organization Checkpoints & Enforcement Gates</h2>
+                  <p className="text-xs text-[#52525B]">
+                    Enforce 6 org-grade checkpoints across repositories where contributions are active and create approval-gated workflows when blocked.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleEnforceOrgCheckpoints(true)}
+                    className="rounded-[10px] border border-[#E4E4E0] bg-[#F8F7F4] px-3.5 py-2 text-xs font-medium hover:border-[#1E3A5F]"
+                  >
+                    Enforce Active-Contribution Repos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleEnforceOrgCheckpoints(false)}
+                    className="rounded-[10px] bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white"
+                  >
+                    Enforce All Org Repos
+                  </button>
+                </div>
+              </div>
+              {orgReports.length > 0 && (
+                <div className="space-y-3 pt-2">
+                  {orgReports.map((rep) => (
+                    <div key={rep.repository_id} className="rounded-[12px] border border-[#E4E4E0] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium">{rep.full_name}</span>
+                        <span
+                          className={`rounded px-2.5 py-0.5 text-xs font-medium ${
+                            rep.org_compliant ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {rep.checkpoints_passed}/{rep.checkpoints_total} Checkpoints Passed
+                        </span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
+                        {rep.checkpoints.map((cp) => (
+                          <div key={cp.id} className="rounded-[8px] border border-[#E4E4E0] bg-[#F8F7F4] p-2.5 text-xs">
+                            <div className="flex items-center justify-between font-medium">
+                              <span>{cp.name}</span>
+                              <span className={cp.passed ? 'text-emerald-700' : 'text-red-700'}>
+                                {cp.passed ? 'PASS' : 'BLOCKED'}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[#52525B]">{cp.evidence}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6 space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="editorial-heading text-lg font-semibold">Governance Standards & Configuration Previews</h2>
               {selectedRepoId && (
@@ -570,6 +654,7 @@ export default function App() {
                 ))}
               </div>
             )}
+          </div>
           </div>
         )}
 
