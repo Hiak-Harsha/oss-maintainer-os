@@ -1,12 +1,14 @@
-# OSS Maintainer OS
+<p align="center">
+  <img src="docs/assets/hero-banner.svg" alt="OSS Maintainer OS — Repository Governance, Contribution Intelligence & Engineering Analytics" width="100%" />
+</p>
 
-**Open-Source Repository Governance · Contribution Intelligence · Engineering Analytics**
-
-[![CI Pipeline](https://github.com/Hiak-Harsha/oss-maintainer-os/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiak-Harsha/oss-maintainer-os/actions/workflows/ci.yml)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-1E3A5F?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![React + TypeScript](https://img.shields.io/badge/React-18%20%7C%20TypeScript-3178C6?logo=react&logoColor=white)](https://react.dev/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
+<p align="center">
+  <a href="https://github.com/Hiak-Harsha/oss-maintainer-os/actions/workflows/ci.yml"><img src="https://github.com/Hiak-Harsha/oss-maintainer-os/actions/workflows/ci.yml/badge.svg" alt="CI Pipeline" /></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.11%2B-1E3A5F?logo=python&logoColor=white" alt="Python 3.11+" /></a>
+  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white" alt="FastAPI" /></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-18%20%7C%20TypeScript-3178C6?logo=react&logoColor=white" alt="React + TypeScript" /></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
+</p>
 
 > **Core Philosophy:** Every repository should have clear contribution rules, every contributor should know what to do, every pull request should follow a consistent review process, and every maintainer should know what needs attention—even when no browser tab is open.
 
@@ -16,7 +18,7 @@
 
 Most GitHub tools are passive statistics dashboards or generic AI chatbots. **OSS Maintainer OS** is a standalone, API-first **technical co-maintainer** built as a modular monolith that continuously oversees multiple GitHub repositories:
 
-- **Deterministic Governance First:** Branch naming, Conventional Commits, file presence, CI status, AST complexity, and 14-criterion readiness scoring are 100% deterministic.
+- **Deterministic Governance First:** Branch naming, Conventional Commits, file presence, CI status, Python AST complexity, and 14-criterion readiness scoring are 100% deterministic.
 - **Bounded AI Second:** 10 specialized agents (powered by local **Ollama `llama3.2:latest`** with automatic deterministic fallback) explain, mentor, and prioritize using `<untrusted_data>` prompt-injection delimiters.
 - **Always-On Background Daemon:** Periodically syncs repositories via ETags, detects readiness regressions, enforces org checkpoints, and dispatches deduplicated alerts even when the UI is closed.
 - **4-Tier Permission Model (`Observe → Recommend → Prepare → Execute`):** Mutating GitHub operations (opening draft governance PRs, posting PR review comments, approving workflows) are strictly gated behind explicit maintainer approval and logged to `audit_events`.
@@ -61,6 +63,27 @@ flowchart TB
 
 ---
 
+## 4-Tier Permission & Bot Execution Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub Repo / Webhook
+    participant Daemon as Scheduler & Core Engine
+    participant Maintainer as Human Maintainer
+    participant Bot as GitHub Bot (EXECUTE Tier)
+
+    GH->>Daemon: ETag Sync or Signed Webhook (X-Hub-Signature-256)
+    Note over Daemon: 1. OBSERVE: Store repo, issues, PRs, commits, CI runs
+    Daemon->>Daemon: 2. RECOMMEND: Run 14-Criterion Readiness & 6 Org Checkpoints
+    Daemon->>Maintainer: Emit deduplicated alert & awaiting_approval workflow
+    Note over Daemon: 3. PREPARE: Generate CONTRIBUTING.md, SECURITY.md, ci.yml previews
+    Maintainer->>Bot: Explicit Approval (approved: true)
+    Note over Bot: 4. EXECUTE: Open Draft PR or Post Review Comment + AuditEvent
+    Bot->>GH: Draft PR (chore/ossm-governance-pack) or Advisory Comment
+```
+
+---
+
 ## Key Capabilities & Modules
 
 ### 1. 14-Criterion Contribution Readiness Auditor
@@ -78,21 +101,21 @@ Evaluates every connected repository across measurable criteria (`C01`–`C14`) 
 ### 2. Organization Checkpoints & Enforcement Gates
 Enforces **6 org-grade checkpoints** across all repositories (especially those with active contributions):
 
-1. `CP1_GOVERNANCE_DOCS` — `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` present.
-2. `CP2_TEMPLATES_AND_OWNERSHIP` — `PULL_REQUEST_TEMPLATE.md`, `ISSUE_TEMPLATE/`, and `CODEOWNERS` present.
-3. `CP3_CI_AND_TESTS` — Automated test suite and `.github/workflows/*.yml` active.
-4. `CP4_COMMIT_AND_BRANCH_DISCIPLINE` — Conventional Commits & branch naming compliance.
-5. `CP5_SECURITY_HYGIENE` — Zero open critical security findings + `SECURITY.md` + Dependabot.
-6. `CP6_HUMAN_APPROVAL_GATE` — Branch protection / minimum human approval policy active.
-
-When a repository fails checkpoints, the engine creates an **`awaiting_approval` workflow execution** and a **deduplicated `policy_violation` notification**.
+| Checkpoint ID | Gate Name | What It Verifies |
+|---|---|---|
+| `CP1_GOVERNANCE_DOCS` | Contribution & Conduct Docs | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` present |
+| `CP2_TEMPLATES_AND_OWNERSHIP` | Templates & Ownership | `PULL_REQUEST_TEMPLATE.md`, `ISSUE_TEMPLATE/`, and `CODEOWNERS` present |
+| `CP3_CI_AND_TESTS` | Automated Tests & CI Gate | Automated test suite and `.github/workflows/*.yml` active |
+| `CP4_COMMIT_AND_BRANCH_DISCIPLINE` | Commit & Branch Policy | Conventional Commits (`feat:`, `fix:`) and branch naming compliance |
+| `CP5_SECURITY_HYGIENE` | Security & Dependencies | Zero open critical findings + `SECURITY.md` + `.github/dependabot.yml` |
+| `CP6_HUMAN_APPROVAL_GATE` | Maintainer Review Gate | Branch protection / minimum human approval (`min_approvals >= 1`) |
 
 ### 3. Approved GitHub Bot (`EXECUTE` Tier)
 - **Open Draft Governance PR (`POST /api/v1/repositories/{id}/governance/apply-pr`):** Creates branch `chore/ossm-governance-pack`, commits only missing governance files (never overwriting existing files), and opens a **draft Pull Request** on GitHub.
-- **Post Advisory PR Comment (`POST /api/v1/pull-requests/{id}/post-comment`):** Posts deterministic findings + non-blocking advisory suggestions onto a GitHub PR after explicit approval.
+- **Post Advisory PR Comment (`POST /api/v1/pull-requests/{id}/post-comment`):** Posts deterministic findings + non-blocking advisory suggestions onto a GitHub PR after explicit approval (`"approved": true`).
 
 ### 4. Deep Python AST Quality & Security Analyzer
-When a `local_path` is attached, statically parses Python source files via `ast` to track:
+When `local_path` is attached, statically parses Python source files via `ast` to track:
 - Total functions, branch complexity (`>= 10`), long functions (`> 60` lines), bare `except:` blocks, missing public docstrings, and unsafe calls (`eval`, `exec`, `shell=True`).
 
 ### 5. 10 Bounded AI Agents & Command Center
@@ -101,12 +124,66 @@ When a `local_path` is attached, statically parses Python source files via `ast`
 
 ---
 
-## Ecosystem Integration
+## Web Operations Interface (10 Screens + `Ctrl+K` Command Palette)
 
-OSS Maintainer OS is independently deployable and cleanly separated from your sibling OSS platforms:
+| Screen | Purpose |
+|---|---|
+| **Overview** | Portfolio KPIs, health & readiness summary across all connected repositories |
+| **Repositories** | Inventory, one-click **Import Account**, GitHub sync, and 14-criterion Readiness Report |
+| **Contributors** | Contributor directory, skill profiles, PR merge ratios, and onboarding status |
+| **Issues** | Issue Quality Auditor, difficulty/severity classification, and **Mentorship Guide** modal |
+| **Pull Requests** | PR queue, deterministic vs. advisory findings, CI status, and **Post Bot Comment** |
+| **Governance** | **6 Org Checkpoints** enforcement, config file previews, and **Open Draft PR on GitHub** |
+| **Analytics** | Recharts Health vs. Readiness comparisons computed from persisted DB snapshots |
+| **Workflows** | Configurable workflow triggers, `awaiting_approval` checkpoints, and execution logs |
+| **Notifications** | Deduplicated alert inbox (readiness regressions, policy violations, CI failures) |
+| **AI Command** | Natural-language maintainer Q&A with grounded evidence citations |
 
-- **Consumes `opensource-pulse`:** Fetches external community signals via `GET /api/v1/ecosystem/pulse-signals` without duplicating external Discourse/RSS monitoring.
-- **Serves `gsoc-navigator-os`:** Exposes `GET /api/v1/ecosystem/readiness`, `GET /api/v1/ecosystem/issues`, and `GET /api/v1/ecosystem/health` for contributor issue matching and readiness checks.
+---
+
+## REST API Surface (`/api/v1`)
+
+| Domain | Key Endpoints |
+|---|---|
+| **Registry & Auth** | `POST /connections`, `POST /repositories`, `POST /registry/import-account`, `POST /repositories/{id}/sync`, `GET /audit-events` |
+| **Intelligence & Readiness** | `POST /repositories/{id}/scan`, `POST /repositories/{id}/readiness`, `GET /repositories/{id}/security-findings` |
+| **Governance & Bot** | `POST /policies`, `GET /repositories/{id}/compliance`, `POST /repositories/{id}/governance/preview`, `POST /repositories/{id}/governance/apply-pr`, `POST /organizations/enforce-checkpoints` |
+| **Issues & Mentorship** | `POST /repositories/{id}/issues/audit`, `GET /issues/{id}/mentorship`, `POST /contributors`, `POST /repositories/{id}/onboarding/{contributor_id}` |
+| **Pull Requests** | `GET /pull-requests`, `POST /pull-requests/{id}/analyze`, `POST /pull-requests/{id}/reviews`, `POST /pull-requests/{id}/post-comment` |
+| **Analytics & Daemon** | `GET /analytics/overview`, `GET /analytics/repositories/{id}`, `GET /scheduler/status`, `POST /scheduler/run-now` |
+| **Notifications & Webhooks** | `GET /notifications`, `POST /notifications/{id}/read`, `POST /webhooks/github` |
+| **AI & Workflows** | `GET /agents`, `POST /command-center/query`, `GET /workflows`, `POST /workflows/{id}/trigger`, `POST /workflow-executions/{id}/approve` |
+| **Ecosystem** | `GET /ecosystem/readiness`, `GET /ecosystem/issues`, `GET /ecosystem/health`, `GET /ecosystem/pulse-signals` |
+
+---
+
+## Repository Structure
+
+```text
+oss-maintainer-os/
+├── backend/
+│   ├── alembic/                  # SQLAlchemy 2.0 migrations
+│   ├── app/
+│   │   ├── api/v1/               # Versioned FastAPI routers
+│   │   ├── core/                 # Config, Fernet TokenVault, 4-tier security, secret redaction
+│   │   ├── db/                   # Engine, session, base mixins
+│   │   ├── integrations/         # Hardened GitHubClient, GitHub Bot, PulseClient
+│   │   ├── models/               # 22 normalized ORM models
+│   │   └── modules/              # registry, intelligence, readiness, governance, issues,
+│   │                             # mentorship, pull_requests, analytics, notifications,
+│   │                             # scheduler, workflows, agents
+│   ├── tests/                    # 15 pytest unit, integration, webhook & bot tests
+│   └── Dockerfile
+├── frontend/
+│   ├── src/
+│   │   ├── api/client.ts         # Typed API client
+│   │   ├── App.tsx               # 10-screen UI + Ctrl+K Command Palette + Modals
+│   │   └── tests/                # Vitest + React Testing Library
+│   └── Dockerfile
+├── docs/                         # Architecture, Security, Testing, Roadmap & SVG assets
+├── docker-compose.yml            # PostgreSQL 16 + Backend + Frontend
+└── .env.example
+```
 
 ---
 
@@ -149,6 +226,24 @@ docker compose up --build
 ```
 - Frontend UI: `http://localhost:3000`
 - Backend API: `http://localhost:8000`
+
+---
+
+## Environment Variables (`.env.example`)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OSSM_DATABASE_URL` | `sqlite:///./oss_maintainer_os.db` | SQLite (dev) or PostgreSQL connection string |
+| `OSSM_ENCRYPTION_KEY` | *(auto-generated in dev)* | Fernet key for encrypting stored GitHub tokens |
+| `OSSM_ADMIN_API_KEY` | `dev-local-admin-key` | `X-API-Key` for non-debug API authentication |
+| `OSSM_GITHUB_WEBHOOK_SECRET` | `""` | HMAC-SHA256 secret for `/api/v1/webhooks/github` |
+| `OSSM_SCHEDULER_ENABLED` | `true` | Enable/disable the always-on background daemon |
+| `OSSM_SCHEDULER_INTERVAL_SECONDS` | `900` | Reconciliation interval in seconds |
+| `OSSM_AI_PROVIDER` | `ollama` | AI provider (`ollama` with deterministic fallback) |
+| `OSSM_OLLAMA_MODEL` | `llama3.2:latest` | Local Ollama model name |
+| `OSSM_PULSE_BASE_URL` | `http://localhost:8001` | Upstream `opensource-pulse` API URL |
+| `OSSM_DISCORD_WEBHOOK_URL` | `""` | Optional Discord webhook for critical/high alerts |
+| `OSSM_TELEGRAM_BOT_TOKEN` | `""` | Optional Telegram bot token for critical/high alerts |
 
 ---
 
