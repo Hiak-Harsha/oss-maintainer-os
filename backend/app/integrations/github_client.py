@@ -286,3 +286,29 @@ class GitHubClient:
             f"/repos/{owner}/{name}/issues/{issue_number}/comments",
             {"body": body},
         )
+
+    async def put_branch_protection(
+        self,
+        owner: str,
+        name: str,
+        branch: str,
+        *,
+        required_approvals: int = 1,
+        enforce_admins: bool = False,
+    ) -> dict[str, Any]:
+        return await self._mutate(
+            "PUT",
+            f"/repos/{owner}/{name}/branches/{branch}/protection",
+            {
+                "required_status_checks": None,
+                "enforce_admins": enforce_admins,
+                "required_pull_request_reviews": {
+                    "dismiss_stale_reviews": True,
+                    "require_code_owner_reviews": False,
+                    "required_approving_review_count": required_approvals,
+                },
+                "restrictions": None,
+                "allow_force_pushes": False,
+                "allow_deletions": False,
+            },
+        )

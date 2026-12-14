@@ -120,6 +120,45 @@ async def post_pr_advisory_comment(
     return {"status": "comment_posted", "comment_url": resp.get("html_url")}
 
 
+async def protect_default_branch(
+    db: Session,
+    repo: Repository,
+    *,
+    client: GitHubClient,
+    approved: bool,
+    required_approvals: int = 1,
+    enforce_admins: bool = False,
+    actor: str = "local-maintainer",
+) -> dict[str, Any]:
+    """Enable solo-maintainer-safe branch protection on the default branch after approval."""
+    require_action_permission(ActionLevel.EXECUTE, approved=approved)
+
+    await client.put_branch_protection(
+        repo.owner,
+        repo.name,
+        repo.default_branch,
+        required_approvals=required_approvals,
+        enforce_admins=enforce_admins,
+    )
+    record_audit_event(
+        db,
+        actor=actor,
+        action_level=ActionLevel.EXECUTE,
+        action_name="governance.protect_branch",
+        target_type="repository",
+        target_id=f"{repo.full_name}:{repo.default_branch}",
+        approved=True,
+        details={"required_approvals": required_approvals, "enforce_admins": enforce_admins},
+    )
+    db.commit()
+    return {
+        "status": "branch_protected",
+        "branch": repo.default_branch,
+        "required_approvals": required_approvals,
+        "enforce_admins": enforce_admins,
+    }
+
+
 def _format_pr_findings_comment(pr: PullRequest) -> str:
     lines = [
         f"### OSS Maintainer OS — PR Readiness (`{pr.readiness_status}` | Risk `{pr.risk_score}/100`)",

@@ -9,7 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import TokenVault
-from app.integrations.github_bot import apply_governance_pr, post_pr_advisory_comment
+from app.integrations.github_bot import (
+    apply_governance_pr,
+    post_pr_advisory_comment,
+    protect_default_branch,
+)
 from app.integrations.github_client import GitHubClient
 from app.models.contribution import PullRequest
 from app.models.repository import Repository
@@ -79,6 +83,8 @@ async def test_approved_github_bot_draft_pr_and_comment(db_session: Session) -> 
                 201,
                 json={"html_url": "https://github.com/Hiak-Harsha/bot-demo/pull/15#issuecomment-1"},
             )
+        if p.endswith("/branches/main/protection") and request.method == "PUT":
+            return httpx.Response(200, json={"url": "https://api.github.com/repos/Hiak-Harsha/bot-demo/branches/main/protection"})
         return httpx.Response(404, json={})
 
     gh_client = GitHubClient(token="test", transport=httpx.MockTransport(handler))
@@ -97,6 +103,10 @@ async def test_approved_github_bot_draft_pr_and_comment(db_session: Session) -> 
         db_session, repo, pr, client=gh_client, approved=True
     )
     assert comment_res["status"] == "comment_posted"
+
+    bp_res = await protect_default_branch(db_session, repo, client=gh_client, approved=True)
+    assert bp_res["status"] == "branch_protected"
+    assert bp_res["enforce_admins"] is False
 
 
 @pytest.mark.asyncio

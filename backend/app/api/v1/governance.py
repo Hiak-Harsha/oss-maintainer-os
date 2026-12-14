@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.security import ActionLevel, TokenVault, get_current_actor, get_token_vault
 from app.db.session import get_db
-from app.integrations.github_bot import apply_governance_pr
+from app.integrations.github_bot import apply_governance_pr, protect_default_branch
 from app.integrations.github_client import GitHubAPIError, GitHubClient
 from app.models.governance import GovernancePolicy, PolicyVersion
 from app.models.repository import Repository
@@ -80,6 +80,12 @@ class ApplyPRRequest(BaseModel):
     approved: bool = False
     files: list[str] | None = None
     branch_name: str = "chore/ossm-governance-pack"
+
+
+class ProtectBranchRequest(BaseModel):
+    approved: bool = False
+    required_approvals: int = Field(default=1, ge=1, le=6)
+    enforce_admins: bool = False
 
 
 @router.post("/policies", response_model=PolicyOut, status_code=status.HTTP_201_CREATED)
@@ -204,6 +210,37 @@ async def apply_governance_as_pr(
             approved=payload.approved,
             files=payload.files,
             branch_name=payload.branch_name,
+            actor=actor,
+        )
+    except GitHubAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post("/repositories/{repo_id}/governance/protect-branch")
+async def protect_repository_branch(
+    repo_id: int,
+    payload: ProtectBranchRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    vault: TokenVault = Depends(get_token_vault),
+    actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    """Enable approved branch protection on the repository default branch."""
+    repo = db.get(Repository, repo_id)
+    if not repo or repo.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+    token = resolve_github_token(db, settings, vault, connection_id=repo.connection_id)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="GitHub token required")
+    client = GitHubClient(token=token, base_url=settings.github_api_url)
+    try:
+        return await protect_default_branch(
+            db,
+            repo,
+            client=client,
+            approved=payload.approved,
+            required_approvals=payload.required_approvals,
+            enforce_admins=payload.enforce_admins,
             actor=actor,
         )
     except GitHubAPIError as exc:
