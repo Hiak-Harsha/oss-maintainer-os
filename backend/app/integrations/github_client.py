@@ -295,19 +295,26 @@ class GitHubClient:
         *,
         required_approvals: int = 1,
         enforce_admins: bool = False,
+        required_contexts: list[str] | None = None,
     ) -> dict[str, Any]:
+        status_checks = (
+            {"strict": True, "contexts": required_contexts}
+            if required_contexts is not None
+            else None
+        )
         return await self._mutate(
             "PUT",
             f"/repos/{owner}/{name}/branches/{branch}/protection",
             {
-                "required_status_checks": None,
+                "required_status_checks": status_checks,
                 "enforce_admins": enforce_admins,
                 "required_pull_request_reviews": {
                     "dismiss_stale_reviews": True,
-                    "require_code_owner_reviews": False,
+                    "require_code_owner_reviews": True,
                     "required_approving_review_count": required_approvals,
                 },
                 "restrictions": None,
+                "required_conversation_resolution": True,
                 "allow_force_pushes": False,
                 "allow_deletions": False,
             },
