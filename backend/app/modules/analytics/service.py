@@ -53,7 +53,21 @@ def compute_repository_analytics(
 
     completed_ci = [r for r in ci_runs if r.conclusion is not None]
     ci_success = sum(1 for r in completed_ci if r.conclusion == "success")
+    ci_failure = sum(1 for r in completed_ci if r.conclusion in ("failure", "timed_out"))
     ci_success_rate = round((ci_success / len(completed_ci)) * 100.0, 1) if completed_ci else 0.0
+    ci_failure_rate = round((ci_failure / len(completed_ci)) * 100.0, 1) if completed_ci else 0.0
+
+    merge_durations_hours: list[float] = []
+    for p in prs:
+        if p.merged and p.github_created_at and p.merged_at:
+            delta_h = (p.merged_at - p.github_created_at).total_seconds() / 3600.0
+            if delta_h >= 0:
+                merge_durations_hours.append(delta_h)
+    avg_merge_hours = (
+        round(sum(merge_durations_hours) / len(merge_durations_hours), 1)
+        if merge_durations_hours
+        else None
+    )
 
     scan_health = latest_scan.health_score if latest_scan else 40.0
     readiness_score = latest_readiness.overall_score if latest_readiness else 40.0
@@ -97,6 +111,8 @@ def compute_repository_analytics(
         "issues_stale": stale_issues,
         "ci_runs_total": len(ci_runs),
         "ci_success_rate": ci_success_rate,
+        "ci_failure_rate": ci_failure_rate,
+        "avg_merge_hours": avg_merge_hours,
         "open_security_findings": sec_open,
     }
 

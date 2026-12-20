@@ -319,3 +319,27 @@ class GitHubClient:
                 "allow_deletions": False,
             },
         )
+
+    async def create_check_run(
+        self,
+        owner: str,
+        name: str,
+        *,
+        head_sha: str,
+        check_name: str = "OSS Governance Gate",
+        conclusion: str = "success",
+        title: str = "Governance & Policy Check",
+        summary: str = "",
+    ) -> dict[str, Any]:
+        """Publish a native GitHub Check Run result (requires GitHub App Checks:write scope)."""
+        return await self._mutate(
+            "POST",
+            f"/repos/{owner}/{name}/check-runs",
+            {
+                "name": check_name,
+                "head_sha": head_sha,
+                "status": "completed",
+                "conclusion": conclusion,
+                "output": {"title": title, "summary": summary[:65000]},
+            },
+        )

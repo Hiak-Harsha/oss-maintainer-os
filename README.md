@@ -111,33 +111,38 @@ Enforces **6 org-grade checkpoints** across all repositories (especially those w
 | `CP6_HUMAN_APPROVAL_GATE` | Maintainer Review Gate | Branch protection / minimum human approval (`min_approvals >= 1`) |
 
 ### 3. Approved GitHub Bot (`EXECUTE` Tier)
-- **Open Draft Governance PR (`POST /api/v1/repositories/{id}/governance/apply-pr`):** Creates branch `chore/ossm-governance-pack`, commits only missing governance files (never overwriting existing files), and opens a **draft Pull Request** on GitHub.
+- **Open Draft Governance PR (`POST /api/v1/repositories/{id}/governance/apply-pr`):** Creates branch `chore/ossm-governance-pack`, commits only missing governance files (including monorepo-aware `.github/dependabot.yml` and `feature_request.yml`), and opens a **draft Pull Request** on GitHub.
+- **Publish Native GitHub Check Run (`POST /api/v1/pull-requests/{id}/publish-check`):** Publishes an `OSS Governance Gate` Check Run directly on the PR commit (`success` / `action_required`).
 - **Post Advisory PR Comment (`POST /api/v1/pull-requests/{id}/post-comment`):** Posts deterministic findings + non-blocking advisory suggestions onto a GitHub PR after explicit approval (`"approved": true`).
+- **Enable Org Branch Protection (`POST /api/v1/repositories/{id}/governance/protect-branch`):** Enforces `CODEOWNERS` review, conversation resolution, stale review dismissal, and blocks direct/force pushes.
+- **Webhook Auto-Triage (`POST /api/v1/webhooks/github`):** Automatically upserts and deterministically analyzes incoming `pull_request` and `issues` events on registered repositories.
 
 ### 4. Deep Python AST Quality & Security Analyzer
 When `local_path` is attached, statically parses Python source files via `ast` to track:
 - Total functions, branch complexity (`>= 10`), long functions (`> 60` lines), bare `except:` blocks, missing public docstrings, and unsafe calls (`eval`, `exec`, `shell=True`).
+- Powers the **`good first issue` Auto-Drafter** (`GET /api/v1/repositories/{id}/good-first-issue-drafts`) to propose scoped starter tasks with acceptance criteria.
 
 ### 5. 10 Bounded AI Agents & Command Center
 - `repository_auditor`, `contribution_mentor`, `issue_analyst`, `pr_reviewer`, `governance_agent`, `security_analyst`, `analytics_analyst`, `maintenance_advisor`, `documentation_agent`, `notification_prioritization_agent`.
-- Natural-language **Maintainer Command Center** (`/api/v1/command-center/query`) answers questions grounded strictly in synchronized database telemetry.
+- Natural-language **Maintainer Command Center** (`/api/v1/command-center/query`) and **Specialized Agent Runner** (`/api/v1/agents/{name}/run`) grounded strictly in synchronized database telemetry, with instant deterministic mode or optional local Ollama (`llama3.2:latest`).
 
 ---
 
-## Web Operations Interface (10 Screens + `Ctrl+K` Command Palette)
+## Web Operations Interface (11 Lazy-Loaded Screens + `Ctrl+K` Command Palette)
 
 | Screen | Purpose |
 |---|---|
-| **Overview** | Portfolio KPIs, health & readiness summary across all connected repositories |
-| **Repositories** | Inventory, one-click **Import Account**, GitHub sync, and 14-criterion Readiness Report |
-| **Contributors** | Contributor directory, skill profiles, PR merge ratios, and onboarding status |
-| **Issues** | Issue Quality Auditor, difficulty/severity classification, and **Mentorship Guide** modal |
-| **Pull Requests** | PR queue, deterministic vs. advisory findings, CI status, and **Post Bot Comment** |
-| **Governance** | **6 Org Checkpoints** enforcement, config file previews, and **Open Draft PR on GitHub** |
-| **Analytics** | Recharts Health vs. Readiness comparisons computed from persisted DB snapshots |
-| **Workflows** | Configurable workflow triggers, `awaiting_approval` checkpoints, and execution logs |
+| **Overview** | Portfolio KPIs, health, readiness & merge lead-time summary across all connected repositories |
+| **Repositories** | Inventory, one-click **Import Account**, GitHub sync, 14-criterion Readiness Report, **AST Deep Scan Metrics**, and **Security Findings** |
+| **Contributors** | Add/update contributors, skill-matched **Issue Recommendations**, and **Onboarding Guide** modals |
+| **Issues** | Repo/open filters, Issue Quality Auditor, **Improve Template**, **Mentorship Guide**, and **`good first issue` Auto-Drafter** |
+| **Pull Requests** | Repo/open filters, deterministic vs. advisory findings, **Review Checklist** modal + history, and **Post Bot Comment** |
+| **Governance** | **6 Org Checkpoints**, live **Compliance Rate**, visual **Policy Editor & Version History**, previews, **Protect Branch**, and **Open Draft PR** |
+| **Analytics** | Recharts Health vs. Readiness BarChart, **Historical Health Trend LineChart**, and **Contributor Analytics Table** |
+| **Workflows** | **Custom Workflow Builder**, **Run Scheduler Now**, `awaiting_approval` checkpoints, and execution logs |
 | **Notifications** | Deduplicated alert inbox (readiness regressions, policy violations, CI failures) |
-| **AI Command** | Natural-language maintainer Q&A with grounded evidence citations |
+| **AI Command** | Natural-language maintainer Q&A + **10-Agent Runner** with optional local Ollama toggle |
+| **Settings** | Encrypted **GitHub Connections Vault**, **OpenSource Pulse** status, and searchable **`audit_events` Log** |
 
 ---
 

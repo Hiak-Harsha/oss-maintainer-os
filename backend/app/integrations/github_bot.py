@@ -159,6 +159,51 @@ async def protect_default_branch(
     }
 
 
+async def publish_pr_check_run(
+    db: Session,
+    repo: Repository,
+    pr: PullRequest,
+    *,
+    client: GitHubClient,
+    approved: bool,
+    head_sha: str,
+    actor: str = "local-maintainer",
+) -> dict[str, Any]:
+    """Publish a native GitHub Check Run summarizing deterministic PR governance findings."""
+    require_action_permission(ActionLevel.EXECUTE, approved=approved)
+
+    has_blocker = any(
+        f.get("severity") in ("critical", "high") for f in (pr.deterministic_findings or [])
+    )
+    conclusion = "action_required" if has_blocker else "success"
+    summary = _format_pr_findings_comment(pr)
+    resp = await client.create_check_run(
+        repo.owner,
+        repo.name,
+        head_sha=head_sha,
+        check_name="OSS Governance Gate",
+        conclusion=conclusion,
+        title=f"Readiness: {pr.readiness_status} (Risk {pr.risk_score}/100)",
+        summary=summary,
+    )
+    record_audit_event(
+        db,
+        actor=actor,
+        action_level=ActionLevel.EXECUTE,
+        action_name="pull_request.publish_check_run",
+        target_type="pull_request",
+        target_id=f"{repo.full_name}#{pr.number}",
+        approved=True,
+        details={"conclusion": conclusion, "check_run_id": resp.get("id")},
+    )
+    db.commit()
+    return {
+        "status": "check_run_published",
+        "conclusion": conclusion,
+        "html_url": resp.get("html_url"),
+    }
+
+
 def _format_pr_findings_comment(pr: PullRequest) -> str:
     lines = [
         f"### OSS Maintainer OS — PR Readiness (`{pr.readiness_status}` | Risk `{pr.risk_score}/100`)",

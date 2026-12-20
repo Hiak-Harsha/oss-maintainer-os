@@ -4,6 +4,7 @@ import App from '../App';
 
 describe('OSS Maintainer OS Dashboard', () => {
   beforeEach(() => {
+    window.location.hash = '';
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -37,7 +38,7 @@ describe('OSS Maintainer OS Dashboard', () => {
             { status: 200 }
           );
         }
-        if (url.includes('/repositories')) {
+        if (url.includes('/repositories') && !url.includes('/readiness')) {
           return new Response(
             JSON.stringify([
               {
@@ -61,12 +62,18 @@ describe('OSS Maintainer OS Dashboard', () => {
             { status: 200 }
           );
         }
+        if (url.includes('/pulse-signals')) {
+          return new Response(JSON.stringify({ available: false, error: 'offline', data: [] }), { status: 200 });
+        }
+        if (url.includes('/scheduler/status')) {
+          return new Response(JSON.stringify({ enabled: true, running: true }), { status: 200 });
+        }
         return new Response(JSON.stringify([]), { status: 200 });
       })
     );
   });
 
-  it('renders overview and switches screens cleanly', async () => {
+  it('renders overview and switches lazy-loaded screens cleanly', async () => {
     render(<App />);
     expect(screen.getByText('OSS Maintainer OS')).toBeInTheDocument();
     await waitFor(() => {
@@ -74,7 +81,14 @@ describe('OSS Maintainer OS Dashboard', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /AI Command/i }));
-    expect(screen.getByText('Maintainer AI Command Center')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('Maintainer AI Command Center')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
+    await waitFor(() => {
+      expect(screen.getByText('GitHub Connections (Encrypted Vault)')).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByRole('button', { name: /Register Repo/i }));
     expect(screen.getByText('Register GitHub Repository')).toBeInTheDocument();
