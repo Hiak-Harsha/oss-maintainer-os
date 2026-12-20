@@ -8,8 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.models.contribution import Issue, PullRequest
 from app.models.operations import Notification, WebhookDelivery
 from app.models.repository import Repository
+from app.modules.issues.service import audit_and_classify_issue
+from app.modules.pull_requests.service import analyze_pull_request
 
 logger = logging.getLogger(__name__)
 
@@ -127,13 +130,44 @@ async def process_github_webhook(
     if event_name == "pull_request" and action in ("opened", "synchronize", "reopened"):
         pr = payload.get("pull_request") or {}
         number = pr.get("number")
+        auto_analyzed = False
+        if repo and number is not None:
+            pr_row = db.scalar(
+                select(PullRequest).where(
+                    PullRequest.repository_id == repo.id,
+                    PullRequest.number == int(number),
+                )
+            )
+            if not pr_row:
+                pr_row = PullRequest(
+                    repository_id=repo.id,
+                    github_pr_id=pr.get("id"),
+                    number=int(number),
+                    title=pr.get("title", ""),
+                    body=pr.get("body") or "",
+                    state=pr.get("state", "open"),
+                    is_draft=bool(pr.get("draft", False)),
+                    author_login=(pr.get("user") or {}).get("login"),
+                    head_branch=(pr.get("head") or {}).get("ref", ""),
+                    base_branch=(pr.get("base") or {}).get("ref", repo.default_branch),
+                    html_url=pr.get("html_url", f"{repo.html_url}/pull/{number}"),
+                )
+                db.add(pr_row)
+                db.flush()
+            else:
+                pr_row.title = pr.get("title", pr_row.title)
+                pr_row.body = pr.get("body") or pr_row.body
+                pr_row.state = pr.get("state", pr_row.state)
+            await analyze_pull_request(db, repo, pr_row, client=None)
+            auto_analyzed = True
         await create_notification(
             db,
             dedup_key=f"pr:{repo_full_name}:{number}:{action}:{delivery_id}",
             event_type="pr_requires_review",
             severity="medium",
             title=f"PR #{number} {action} on {repo_full_name}",
-            context=pr.get("title", "Pull request updated"),
+            context=f"{pr.get('title', 'Pull request updated')}"
+            + (" (auto-analyzed)" if auto_analyzed else ""),
             recommended_action="Run PR Intelligence analysis and review changes.",
             repository_id=repo.id if repo else None,
             contributor_login=(pr.get("user") or {}).get("login"),
@@ -146,6 +180,34 @@ async def process_github_webhook(
         number = issue.get("number")
         title = issue.get("title", "")
         is_sec = "security" in title.lower() or "critical" in title.lower()
+        if repo and number is not None:
+            issue_row = db.scalar(
+                select(Issue).where(
+                    Issue.repository_id == repo.id,
+                    Issue.number == int(number),
+                )
+            )
+            if not issue_row:
+                issue_row = Issue(
+                    repository_id=repo.id,
+                    github_issue_id=issue.get("id"),
+                    number=int(number),
+                    title=title,
+                    body=issue.get("body") or "",
+                    state="open",
+                    author_login=(issue.get("user") or {}).get("login"),
+                    labels=[
+                        lbl.get("name", "")
+                        for lbl in (issue.get("labels") or [])
+                        if isinstance(lbl, dict)
+                    ],
+                    html_url=issue.get("html_url", f"{repo.html_url}/issues/{number}"),
+                )
+                db.add(issue_row)
+                db.flush()
+            audit_and_classify_issue(issue_row, repo)
+            is_sec = is_sec or issue_row.category == "security" or issue_row.severity == "critical"
+            db.commit()
         await create_notification(
             db,
             dedup_key=f"issue:{repo_full_name}:{number}:opened",

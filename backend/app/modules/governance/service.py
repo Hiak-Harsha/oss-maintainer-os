@@ -253,6 +253,7 @@ def generate_governance_previews(
     rules = resolve_effective_rules(db, repo)
 
     ci_content = _build_stack_ci_yaml(repo, stacks)
+    dependabot_content = _build_dependabot_yaml(repo, stacks)
     templates: dict[str, str] = {
         "CONTRIBUTING.md": (
             f"# Contributing to {repo.name}\n\n"
@@ -302,15 +303,17 @@ def generate_governance_previews(
             "  - type: textarea\n    id: repro\n    attributes:\n      label: Steps to Reproduce\n    validations:\n      required: true\n"
             "  - type: textarea\n    id: expected\n    attributes:\n      label: Expected vs Actual Behavior\n    validations:\n      required: true\n"
         ),
-        ".github/CODEOWNERS": f"* @{repo.owner}\n",
-        ".github/dependabot.yml": (
-            "version: 2\n"
-            "updates:\n"
-            "  - package-ecosystem: pip\n"
-            "    directory: /\n"
-            "    schedule:\n"
-            "      interval: weekly\n"
+        ".github/ISSUE_TEMPLATE/feature_request.yml": (
+            "name: Feature Request\n"
+            "description: Propose a new capability or enhancement\n"
+            "labels: [enhancement, triage]\n"
+            "body:\n"
+            "  - type: textarea\n    id: problem\n    attributes:\n      label: Problem or Opportunity\n    validations:\n      required: true\n"
+            "  - type: textarea\n    id: proposal\n    attributes:\n      label: Proposed Solution\n    validations:\n      required: true\n"
+            "  - type: textarea\n    id: acceptance\n    attributes:\n      label: Acceptance Criteria\n    validations:\n      required: true\n"
         ),
+        ".github/CODEOWNERS": f"* @{repo.owner}\n",
+        ".github/dependabot.yml": dependabot_content,
         ".github/workflows/ci.yml": ci_content,
     }
 
@@ -332,6 +335,49 @@ def generate_governance_previews(
             }
         )
     return previews
+
+
+def _build_dependabot_yaml(repo: Repository, stacks: list[str]) -> str:
+    """Generate a monorepo-aware dependabot.yml based on local layout or detected stack."""
+    updates: list[str] = []
+    local_root = Path(repo.local_path) if repo.local_path else None
+    lower_stacks = {s.lower() for s in stacks}
+
+    if local_root and local_root.exists():
+        if (local_root / "backend" / "pyproject.toml").exists() or (
+            local_root / "backend" / "requirements.txt"
+        ).exists():
+            updates.append(
+                "  - package-ecosystem: pip\n    directory: /backend\n    schedule:\n      interval: weekly"
+            )
+        elif (local_root / "pyproject.toml").exists() or (local_root / "requirements.txt").exists():
+            updates.append(
+                "  - package-ecosystem: pip\n    directory: /\n    schedule:\n      interval: weekly"
+            )
+        if (local_root / "frontend" / "package.json").exists():
+            updates.append(
+                "  - package-ecosystem: npm\n    directory: /frontend\n    schedule:\n      interval: weekly"
+            )
+        elif (local_root / "package.json").exists():
+            updates.append(
+                "  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly"
+            )
+
+    if not updates:
+        if "python" in lower_stacks:
+            updates.append(
+                "  - package-ecosystem: pip\n    directory: /\n    schedule:\n      interval: weekly"
+            )
+        if "typescript" in lower_stacks or "javascript" in lower_stacks:
+            updates.append(
+                "  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: weekly"
+            )
+        if not updates:
+            updates.append(
+                "  - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      interval: weekly"
+            )
+
+    return "version: 2\nupdates:\n" + "\n".join(updates) + "\n"
 
 
 def _build_stack_ci_yaml(repo: Repository, stacks: list[str]) -> str:

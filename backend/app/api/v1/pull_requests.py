@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.security import ActionLevel, TokenVault, get_current_actor, get_token_vault
 from app.db.session import get_db
-from app.integrations.github_bot import post_pr_advisory_comment
+from app.integrations.github_bot import post_pr_advisory_comment, publish_pr_check_run
 from app.integrations.github_client import GitHubAPIError, GitHubClient
 from app.models.contribution import PRReview, PullRequest
 from app.models.repository import Repository
@@ -150,6 +150,22 @@ def submit_pr_review(
     return review
 
 
+@router.get("/pull-requests/{pr_id}/reviews", response_model=list[PRReviewOut])
+def list_pr_reviews(
+    pr_id: int,
+    db: Session = Depends(get_db),
+    _actor: str = Depends(get_current_actor),
+) -> list[PRReview]:
+    """List recorded review checklists for a pull request."""
+    return list(
+        db.scalars(
+            select(PRReview)
+            .where(PRReview.pull_request_id == pr_id)
+            .order_by(PRReview.id.desc())
+        )
+    )
+
+
 class PostCommentRequest(BaseModel):
     approved: bool = False
     comment_body: str | None = None
@@ -183,6 +199,45 @@ async def post_pr_comment_as_bot(
             client=client,
             approved=payload.approved,
             comment_body=payload.comment_body,
+            actor=actor,
+        )
+    except GitHubAPIError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+class PublishCheckRequest(BaseModel):
+    approved: bool = False
+    head_sha: str = Field(min_length=7, max_length=64)
+
+
+@router.post("/pull-requests/{pr_id}/publish-check")
+async def publish_pr_check(
+    pr_id: int,
+    payload: PublishCheckRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    vault: TokenVault = Depends(get_token_vault),
+    actor: str = Depends(get_current_actor),
+) -> dict[str, Any]:
+    """Publish a native GitHub Check Run ('OSS Governance Gate') for a PR."""
+    pr = db.get(PullRequest, pr_id)
+    if not pr:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pull request not found")
+    repo = db.get(Repository, pr.repository_id)
+    if not repo:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+    token = resolve_github_token(db, settings, vault, connection_id=repo.connection_id)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="GitHub token required")
+    client = GitHubClient(token=token, base_url=settings.github_api_url)
+    try:
+        return await publish_pr_check_run(
+            db,
+            repo,
+            pr,
+            client=client,
+            approved=payload.approved,
+            head_sha=payload.head_sha,
             actor=actor,
         )
     except GitHubAPIError as exc:

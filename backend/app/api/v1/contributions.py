@@ -12,7 +12,11 @@ from app.core.security import get_current_actor
 from app.db.session import get_db
 from app.models.contribution import Contributor, ContributorSkill, Issue
 from app.models.repository import Repository
-from app.modules.issues.service import audit_repository_issues, suggest_issue_improvement
+from app.modules.issues.service import (
+    audit_repository_issues,
+    draft_good_first_issues,
+    suggest_issue_improvement,
+)
 from app.modules.mentorship.service import (
     generate_issue_mentorship_guide,
     generate_onboarding_guide,
@@ -83,6 +87,19 @@ def run_issue_audit(
     if not repo or repo.is_deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
     return audit_repository_issues(db, repo)
+
+
+@router.get("/repositories/{repo_id}/good-first-issue-drafts")
+def get_good_first_issue_drafts(
+    repo_id: int,
+    db: Session = Depends(get_db),
+    _actor: str = Depends(get_current_actor),
+) -> list[dict[str, Any]]:
+    """Generate evidence-backed 'good first issue' drafts from scan/AST findings."""
+    repo = db.get(Repository, repo_id)
+    if not repo or repo.is_deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository not found")
+    return draft_good_first_issues(db, repo)
 
 
 @router.get("/issues", response_model=list[IssueOut])
