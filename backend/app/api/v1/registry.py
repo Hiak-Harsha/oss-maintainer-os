@@ -166,12 +166,13 @@ async def trigger_repository_sync(
 @router.post("/registry/import-account")
 async def import_account_repositories(
     include_forks: bool = False,
+    include_collaborator: bool = False,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     vault: TokenVault = Depends(get_token_vault),
     actor: str = Depends(get_current_actor),
 ) -> dict[str, object]:
-    """Import repositories from the active connected GitHub account."""
+    """Import repositories from the active connected GitHub account without undeleting excluded repos."""
     token = resolve_github_token(db, settings, vault)
     if not token:
         raise HTTPException(
@@ -179,8 +180,11 @@ async def import_account_repositories(
             detail="No active GitHub connection configured.",
         )
     client = GitHubClient(token=token, base_url=settings.github_api_url)
+    auth_user = await client.get_authenticated_user()
+    owner_filter = str(auth_user.get("login", "")).lower()
     remote_repos = await client.list_user_repositories(per_page=50)
     imported: list[str] = []
+    skipped_deleted: list[str] = []
     for item in remote_repos:
         if not include_forks and item.get("fork"):
             continue
@@ -188,18 +192,46 @@ async def import_account_repositories(
         repo_name = item.get("name")
         if not owner_login or not repo_name:
             continue
-        repo = await register_repository(
-            db,
-            RepositoryRegister(
-                owner=owner_login,
-                name=repo_name,
-                sync_immediately=False,
-            ),
-            client=client,
-            actor=actor,
-        )
+        if not include_collaborator and owner_filter and owner_login.lower() != owner_filter:
+            continue
+        full_name = f"{owner_login}/{repo_name}"
+        existing = db.scalar(select(Repository).where(Repository.full_name == full_name))
+        if existing and existing.is_deleted:
+            skipped_deleted.append(full_name)
+            continue
+        if not existing:
+            repo = await register_repository(
+                db,
+                RepositoryRegister(
+                    owner=owner_login,
+                    name=repo_name,
+                    sync_immediately=False,
+                ),
+                client=client,
+                actor=actor,
+            )
+        else:
+            repo = existing
+        # Populate basic metadata from the list response immediately.
+        repo.github_repo_id = item.get("id") or repo.github_repo_id
+        repo.description = item.get("description") if item.get("description") is not None else repo.description
+        repo.primary_language = item.get("language") or repo.primary_language
+        repo.default_branch = item.get("default_branch") or repo.default_branch
+        repo.is_private = bool(item.get("private", repo.is_private))
+        repo.is_archived = bool(item.get("archived", repo.is_archived))
+        repo.stars_count = int(item.get("stargazers_count", repo.stars_count))
+        repo.forks_count = int(item.get("forks_count", repo.forks_count))
+        repo.open_issues_count = int(item.get("open_issues_count", repo.open_issues_count))
+        license_info = item.get("license") or {}
+        if license_info.get("spdx_id"):
+            repo.license_spdx = license_info["spdx_id"]
         imported.append(repo.full_name)
-    return {"imported_count": len(imported), "repositories": imported}
+    db.commit()
+    return {
+        "imported_count": len(imported),
+        "repositories": imported,
+        "skipped_excluded": skipped_deleted,
+    }
 
 
 @router.get("/audit-events", response_model=list[AuditEventOut])
