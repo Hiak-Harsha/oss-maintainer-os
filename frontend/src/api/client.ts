@@ -225,6 +225,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ approved: true }),
     }),
+  protectBranch: (repoId: number) =>
+    request<{ status: string; branch: string }>(`/repositories/${repoId}/governance/protect-branch`, {
+      method: 'POST',
+      body: JSON.stringify({ approved: true }),
+    }),
+  deleteRepo: (repoId: number) =>
+    request<void>(`/repositories/${repoId}`, { method: 'DELETE' }),
   postPRComment: (prId: number) =>
     request<{ status: string; comment_url: string | null }>(`/pull-requests/${prId}/post-comment`, {
       method: 'POST',
@@ -240,9 +247,9 @@ export const api = {
       expected_tests: string[];
       acceptance_criteria: string[];
     }>(`/issues/${issueId}/mentorship`),
-  queryCommandCenter: (query: string) =>
+  queryCommandCenter: (query: string, useLlm = false) =>
     request<CommandResponse>('/command-center/query', {
       method: 'POST',
-      body: JSON.stringify({ query, use_llm: true }),
+      body: JSON.stringify({ query, use_llm: useLlm }),
     }),
 };

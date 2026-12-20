@@ -92,6 +92,10 @@ export default function App() {
 
   const [cmdQuery, setCmdQuery] = useState('Which repository needs attention today?');
   const [cmdResult, setCmdResult] = useState<CommandResponse | null>(null);
+  const [useLlm, setUseLlm] = useState(false);
+  const [openIssuesOnly, setOpenIssuesOnly] = useState(true);
+  const [openPrsOnly, setOpenPrsOnly] = useState(true);
+  const [filterRepoId, setFilterRepoId] = useState<number | 'all'>('all');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,6 +141,25 @@ export default function App() {
   useEffect(() => {
     void loadAll();
   }, []);
+
+  useEffect(() => {
+    if (selectedRepoId === null) {
+      setReadiness(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getLatestReadiness(selectedRepoId)
+      .then((report) => {
+        if (!cancelled) setReadiness(report);
+      })
+      .catch(() => {
+        if (!cancelled) setReadiness(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRepoId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -221,7 +244,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.queryCommandCenter(q);
+      const res = await api.queryCommandCenter(q, useLlm);
       setCmdResult(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Command Center query failed');
@@ -229,6 +252,33 @@ export default function App() {
       setLoading(false);
     }
   };
+
+  const runAction = async (fn: () => Promise<unknown>, successMessage?: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await fn();
+      if (successMessage) setBotFeedback(successMessage);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const repoNameById = new Map(repos.map((r) => [r.id, r.full_name]));
+  const selectedRepo = repos.find((r) => r.id === selectedRepoId) ?? null;
+  const filteredIssues = issues.filter(
+    (i) =>
+      (!openIssuesOnly || i.state === 'open') &&
+      (filterRepoId === 'all' || i.repository_id === filterRepoId)
+  );
+  const filteredPrs = prs.filter(
+    (p) =>
+      (!openPrsOnly || p.state === 'open') &&
+      (filterRepoId === 'all' || p.repository_id === filterRepoId)
+  );
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -322,6 +372,14 @@ export default function App() {
             </button>
           </div>
         )}
+        {botFeedback && (
+          <div className="mb-6 flex items-center justify-between rounded-[12px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <span>{botFeedback}</span>
+            <button type="button" onClick={() => setBotFeedback(null)} className="text-xs underline">
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* 1. OVERVIEW */}
         {screen === 'overview' && (
@@ -354,7 +412,14 @@ export default function App() {
               ) : (
                 <div className="divide-y divide-[#E4E4E0]">
                   {(overview?.repositories ?? []).map((r) => (
-                    <div key={r.repository_id} className="flex flex-wrap items-center justify-between gap-4 py-4">
+                    <div
+                      key={r.repository_id}
+                      onClick={() => {
+                        setSelectedRepoId(r.repository_id);
+                        setScreen('repositories');
+                      }}
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-4 py-4 px-2 rounded-[8px] hover:bg-[#FAF9F6]"
+                    >
                       <div>
                         <p className="font-medium text-[#18181B]">{r.full_name}</p>
                         <p className="text-xs text-[#52525B]">
@@ -382,7 +447,12 @@ export default function App() {
                   <h2 className="editorial-heading text-lg font-semibold">Repository Inventory</h2>
                   <button
                     type="button"
-                    onClick={() => void api.importAccountRepos().then(loadAll)}
+                    onClick={() =>
+                      void runAction(
+                        () => api.importAccountRepos(),
+                        'Account repositories imported.'
+                      )
+                    }
                     className="rounded-[8px] border border-[#E4E4E0] bg-[#F8F7F4] px-2.5 py-1 text-xs font-medium hover:border-[#1E3A5F]"
                   >
                     Import Account
@@ -402,12 +472,12 @@ export default function App() {
                         <span className="rounded bg-[#F1F0EC] px-2 py-0.5 text-xs">{r.primary_language || 'Mixed'}</span>
                       </div>
                       <p className="mt-1 text-xs text-[#52525B]">{r.description || 'No description synced'}</p>
-                      <div className="mt-3 flex gap-2">
+                      <div className="mt-3 flex flex-wrap gap-2">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void api.syncRepo(r.id).then(loadAll);
+                            void runAction(() => api.syncRepo(r.id), `Synced ${r.full_name} from GitHub.`);
                           }}
                           className="rounded-[8px] border border-[#E4E4E0] bg-white px-2.5 py-1 text-xs hover:border-[#1E3A5F]"
                         >
@@ -417,11 +487,28 @@ export default function App() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setSelectedRepoId(r.id);
                             void handleAssessReadiness(r.id);
                           }}
                           className="rounded-[8px] bg-[#1E3A5F] px-2.5 py-1 text-xs text-white"
                         >
                           Audit Readiness
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void runAction(
+                              async () => {
+                                await api.deleteRepo(r.id);
+                                if (selectedRepoId === r.id) setSelectedRepoId(null);
+                              },
+                              `Removed ${r.full_name} from active governance.`
+                            );
+                          }}
+                          className="rounded-[8px] border border-red-200 bg-white px-2.5 py-1 text-xs text-red-700 hover:bg-red-50"
+                        >
+                          Remove
                         </button>
                       </div>
                     </div>
@@ -430,7 +517,10 @@ export default function App() {
               </div>
 
               <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6 lg:col-span-2">
-                <h2 className="editorial-heading mb-4 text-lg font-semibold">14-Criterion Contribution Readiness Report</h2>
+                <h2 className="editorial-heading mb-4 text-lg font-semibold">
+                  14-Criterion Contribution Readiness Report
+                  {selectedRepo ? ` — ${selectedRepo.full_name}` : ''}
+                </h2>
                 {!readiness ? (
                   <p className="text-sm text-[#52525B]">Select a repository and click &ldquo;Audit Readiness&rdquo; to generate a measurable report.</p>
                 ) : (
@@ -500,37 +590,74 @@ export default function App() {
         {/* 4. ISSUES */}
         {screen === 'issues' && (
           <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="editorial-heading text-lg font-semibold">Issue Intelligence & Quality Auditor</h2>
-              {selectedRepoId && (
-                <button
-                  type="button"
-                  onClick={() => void api.auditRepoIssues(selectedRepoId).then(loadAll)}
-                  className="rounded-[10px] bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white"
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="editorial-heading text-lg font-semibold">
+                Issue Intelligence & Quality Auditor ({filteredIssues.length})
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={filterRepoId}
+                  onChange={(e) => setFilterRepoId(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                  className="rounded-[8px] border border-[#E4E4E0] bg-white px-2.5 py-1.5 text-xs"
                 >
-                  Audit Selected Repo Issues
-                </button>
-              )}
+                  <option value="all">All Repositories</option>
+                  {repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.full_name}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5 text-xs text-[#52525B]">
+                  <input
+                    type="checkbox"
+                    checked={openIssuesOnly}
+                    onChange={(e) => setOpenIssuesOnly(e.target.checked)}
+                  />
+                  Open only
+                </label>
+                {selectedRepoId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runAction(
+                        () => api.auditRepoIssues(selectedRepoId),
+                        `Audited issues for ${repoNameById.get(selectedRepoId) ?? 'selected repo'}.`
+                      )
+                    }
+                    className="rounded-[10px] bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white"
+                  >
+                    Audit Selected Repo Issues
+                  </button>
+                )}
+              </div>
             </div>
-            {issues.length === 0 ? (
-              <p className="text-sm text-[#52525B]">No issues synced yet.</p>
+            {filteredIssues.length === 0 ? (
+              <p className="text-sm text-[#52525B]">No matching issues found for the current filter.</p>
             ) : (
               <div className="divide-y divide-[#E4E4E0]">
-                {issues.map((i) => (
+                {filteredIssues.map((i) => (
                   <div key={i.id} className="py-3.5 flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <p className="font-medium text-sm">
+                        <span className="mr-2 rounded bg-[#F4F6F9] px-1.5 py-0.5 text-[11px] font-mono text-[#1E3A5F]">
+                          {repoNameById.get(i.repository_id)?.split('/')[1] ?? `repo#${i.repository_id}`}
+                        </span>
                         #{i.number} {i.title}
                       </p>
-                      <p className="text-xs text-[#52525B]">
-                        Category: {i.category} · Difficulty: {i.difficulty} · Quality: {i.quality_score}/100
+                      <p className="text-xs text-[#52525B] mt-0.5">
+                        State: {i.state} · Category: {i.category} · Difficulty: {i.difficulty} · Quality: {i.quality_score}/100
                       </p>
                       {i.recommended_action && <p className="text-xs text-[#1E3A5F] mt-0.5">{i.recommended_action}</p>}
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => void api.getIssueMentorship(i.id).then(setMentorshipModal)}
+                        onClick={() =>
+                          void api
+                            .getIssueMentorship(i.id)
+                            .then(setMentorshipModal)
+                            .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load mentorship guide'))
+                        }
                         className="rounded-[8px] border border-[#E4E4E0] bg-white px-2.5 py-1 text-xs hover:border-[#1E3A5F]"
                       >
                         Mentorship Guide
@@ -547,27 +674,58 @@ export default function App() {
         {/* 5. PULL REQUESTS */}
         {screen === 'pull_requests' && (
           <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6">
-            <h2 className="editorial-heading mb-4 text-lg font-semibold">Pull Request Intelligence & Review Queue</h2>
-            {prs.length === 0 ? (
-              <p className="text-sm text-[#52525B]">No pull requests synced yet.</p>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="editorial-heading text-lg font-semibold">
+                Pull Request Intelligence & Review Queue ({filteredPrs.length})
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={filterRepoId}
+                  onChange={(e) => setFilterRepoId(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                  className="rounded-[8px] border border-[#E4E4E0] bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="all">All Repositories</option>
+                  {repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.full_name}
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-1.5 text-xs text-[#52525B]">
+                  <input
+                    type="checkbox"
+                    checked={openPrsOnly}
+                    onChange={(e) => setOpenPrsOnly(e.target.checked)}
+                  />
+                  Open only
+                </label>
+              </div>
+            </div>
+            {filteredPrs.length === 0 ? (
+              <p className="text-sm text-[#52525B]">No matching pull requests found for the current filter.</p>
             ) : (
               <div className="space-y-4">
-                {prs.map((pr) => (
+                {filteredPrs.map((pr) => (
                   <div key={pr.id} className="rounded-[12px] border border-[#E4E4E0] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="font-medium">
+                          <span className="mr-2 rounded bg-[#F4F6F9] px-1.5 py-0.5 text-[11px] font-mono text-[#1E3A5F]">
+                            {repoNameById.get(pr.repository_id)?.split('/')[1] ?? `repo#${pr.repository_id}`}
+                          </span>
                           PR #{pr.number}: {pr.title}
                         </p>
-                        <p className="text-xs text-[#52525B]">
-                          Branch: <span className="font-mono">{pr.head_branch}</span> · CI: {pr.ci_status} · Risk: {pr.risk_score}/100
+                        <p className="text-xs text-[#52525B] mt-0.5">
+                          State: {pr.state} · Branch: <span className="font-mono">{pr.head_branch}</span> · CI: {pr.ci_status} · Risk: {pr.risk_score}/100
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="rounded bg-[#F1F0EC] px-2.5 py-1 text-xs font-medium">{pr.readiness_status}</span>
                         <button
                           type="button"
-                          onClick={() => void api.analyzePR(pr.id).then(loadAll)}
+                          onClick={() =>
+                            void runAction(() => api.analyzePR(pr.id), `Analyzed PR #${pr.number}.`)
+                          }
                           className="rounded-[8px] bg-[#1E3A5F] px-3 py-1.5 text-xs text-white"
                         >
                           Analyze PR
@@ -664,38 +822,58 @@ export default function App() {
             </div>
 
             <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6 space-y-5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="editorial-heading text-lg font-semibold">Governance Standards & Configuration Previews</h2>
-              {selectedRepoId && (
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handlePreviewGovernance(selectedRepoId)}
-                    className="flex items-center gap-2 rounded-[10px] border border-[#E4E4E0] bg-[#F8F7F4] px-3.5 py-2 text-xs font-medium hover:border-[#1E3A5F]"
-                  >
-                    <FileCode2 className="h-4 w-4" />
-                    <span>Generate Config Previews</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void api
-                        .applyGovernancePR(selectedRepoId)
-                        .then((r) => setBotFeedback(`Governance Bot: ${r.status} ${r.pr_url ?? ''}`))
-                        .catch((e) => setError(e instanceof Error ? e.message : 'Bot PR failed'))
-                    }
-                    className="rounded-[10px] bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white"
-                  >
-                    Open Draft PR on GitHub
-                  </button>
-                </div>
-              )}
-            </div>
-            {botFeedback && (
-              <div className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-900">
-                {botFeedback}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedRepoId ?? ''}
+                  onChange={(e) => setSelectedRepoId(e.target.value ? Number(e.target.value) : null)}
+                  className="rounded-[8px] border border-[#E4E4E0] bg-white px-2.5 py-1.5 text-xs"
+                >
+                  {repos.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.full_name}
+                    </option>
+                  ))}
+                </select>
+                {selectedRepoId && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handlePreviewGovernance(selectedRepoId)}
+                      className="flex items-center gap-2 rounded-[10px] border border-[#E4E4E0] bg-[#F8F7F4] px-3.5 py-2 text-xs font-medium hover:border-[#1E3A5F]"
+                    >
+                      <FileCode2 className="h-4 w-4" />
+                      <span>Generate Config Previews</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runAction(
+                          () => api.protectBranch(selectedRepoId),
+                          `Org branch protection enabled on ${repoNameById.get(selectedRepoId) ?? 'repository'}.`
+                        )
+                      }
+                      className="rounded-[10px] border border-[#1E3A5F] bg-white px-3.5 py-2 text-xs font-medium text-[#1E3A5F]"
+                    >
+                      Protect Branch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void api
+                          .applyGovernancePR(selectedRepoId)
+                          .then((r) => setBotFeedback(`Governance Bot: ${r.status} ${r.pr_url ?? ''}`))
+                          .catch((e) => setError(e instanceof Error ? e.message : 'Bot PR failed'))
+                      }
+                      className="rounded-[10px] bg-[#1E3A5F] px-3.5 py-2 text-xs font-medium text-white"
+                    >
+                      Open Draft PR on GitHub
+                    </button>
+                  </>
+                )}
               </div>
-            )}
+            </div>
             {previews.length === 0 ? (
               <p className="text-sm text-[#52525B]">
                 Click &ldquo;Generate Config Previews&rdquo; to inspect generated CONTRIBUTING.md, SECURITY.md, templates, and CI workflows before applying.
@@ -752,7 +930,21 @@ export default function App() {
         {screen === 'workflows' && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6">
-              <h2 className="editorial-heading mb-4 text-lg font-semibold">Configured Workflows</h2>
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="editorial-heading text-lg font-semibold">Configured Workflows</h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void runAction(
+                      () => api.runSchedulerNow(),
+                      'Reconciliation daemon cycle completed.'
+                    )
+                  }
+                  className="rounded-[8px] border border-[#E4E4E0] bg-[#F8F7F4] px-3 py-1.5 text-xs font-medium hover:border-[#1E3A5F]"
+                >
+                  Run Scheduler Now
+                </button>
+              </div>
               <div className="space-y-3">
                 {workflows.map((wf) => (
                   <div key={wf.id} className="rounded-[12px] border border-[#E4E4E0] p-4">
@@ -760,7 +952,12 @@ export default function App() {
                       <p className="font-medium">{wf.name}</p>
                       <button
                         type="button"
-                        onClick={() => void api.triggerWorkflow(wf.id, selectedRepoId ?? undefined).then(loadAll)}
+                        onClick={() =>
+                          void runAction(
+                            () => api.triggerWorkflow(wf.id, selectedRepoId ?? undefined),
+                            `Triggered workflow: ${wf.name}`
+                          )
+                        }
                         className="flex items-center gap-1.5 rounded-[8px] bg-[#1E3A5F] px-3 py-1.5 text-xs text-white"
                       >
                         <Play className="h-3.5 w-3.5" />
@@ -775,7 +972,7 @@ export default function App() {
 
             <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6">
               <h2 className="editorial-heading mb-4 text-lg font-semibold">Execution History & Approvals</h2>
-              <div className="space-y-3">
+              <div className="space-y-3 max-h-[520px] overflow-auto">
                 {executions.map((ex) => (
                   <div key={ex.id} className="rounded-[12px] border border-[#E4E4E0] p-4">
                     <div className="flex items-center justify-between">
@@ -785,7 +982,12 @@ export default function App() {
                     {ex.status === 'awaiting_approval' && (
                       <button
                         type="button"
-                        onClick={() => void api.approveExecution(ex.id).then(loadAll)}
+                        onClick={() =>
+                          void runAction(
+                            () => api.approveExecution(ex.id),
+                            `Approved and completed execution #${ex.id}.`
+                          )
+                        }
                         className="mt-3 flex items-center gap-1.5 rounded-[8px] bg-emerald-700 px-3 py-1.5 text-xs text-white"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
@@ -833,7 +1035,17 @@ export default function App() {
         {/* 10. AI COMMAND CENTER */}
         {screen === 'command_center' && (
           <div className="rounded-[12px] border border-[#E4E4E0] bg-white p-6 space-y-5">
-            <h2 className="editorial-heading text-lg font-semibold">Maintainer AI Command Center</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="editorial-heading text-lg font-semibold">Maintainer AI Command Center</h2>
+              <label className="flex items-center gap-2 text-xs text-[#52525B]">
+                <input
+                  type="checkbox"
+                  checked={useLlm}
+                  onChange={(e) => setUseLlm(e.target.checked)}
+                />
+                Use local Ollama LLM (slower)
+              </label>
+            </div>
             <div className="flex flex-wrap gap-2">
               {[
                 'Which repository needs attention today?',

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.models.contribution import CommitRecord, Issue, PullRequest
 from app.models.governance import GovernancePolicy
-from app.models.operations import WorkflowDefinition
+from app.models.operations import WorkflowDefinition, WorkflowExecution
 from app.models.repository import Organization, Repository, RepositoryScan, SecurityFinding
 from app.modules.governance.service import create_policy, evaluate_compliance
 from app.modules.notifications.service import create_notification
@@ -182,17 +182,31 @@ async def enforce_org_checkpoints_for_repo(
         seed_default_workflows(db)
         wf = db.scalar(select(WorkflowDefinition).order_by(WorkflowDefinition.id.asc()).limit(1))
         if wf:
-            exec_row = trigger_workflow(
-                db,
-                wf,
-                repository_id=repo.id,
-                trigger_payload={
-                    "reason": "org_checkpoint_gate",
-                    "failed_checkpoints": [f["id"] for f in failed],
-                },
-                actor=actor,
+            # Reuse existing awaiting_approval execution for this repo to prevent queue flooding.
+            existing_exec = db.scalar(
+                select(WorkflowExecution)
+                .where(
+                    WorkflowExecution.workflow_id == wf.id,
+                    WorkflowExecution.repository_id == repo.id,
+                    WorkflowExecution.status == "awaiting_approval",
+                )
+                .order_by(WorkflowExecution.id.desc())
+                .limit(1)
             )
-            execution_id = exec_row.id
+            if existing_exec:
+                execution_id = existing_exec.id
+            else:
+                exec_row = trigger_workflow(
+                    db,
+                    wf,
+                    repository_id=repo.id,
+                    trigger_payload={
+                        "reason": "org_checkpoint_gate",
+                        "failed_checkpoints": [f["id"] for f in failed],
+                    },
+                    actor=actor,
+                )
+                execution_id = exec_row.id
 
         await create_notification(
             db,

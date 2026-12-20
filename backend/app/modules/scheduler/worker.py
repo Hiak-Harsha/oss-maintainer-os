@@ -14,6 +14,7 @@ from app.db.base import utcnow
 from app.db.session import SessionLocal
 from app.integrations.github_client import GitHubAPIError, GitHubClient
 from app.models.repository import ReadinessAssessment, Repository
+from app.modules.analytics.service import compute_repository_analytics
 from app.modules.governance.checkpoints import enforce_org_checkpoints_for_repo
 from app.modules.intelligence.scanner import run_repository_scan
 from app.modules.notifications.service import create_notification
@@ -84,6 +85,7 @@ async def run_reconciliation_cycle(
                 )
 
             await enforce_org_checkpoints_for_repo(db, repo, settings=settings, actor="scheduler-daemon")
+            compute_repository_analytics(db, repo, save_snapshot=True)
             synced += 1
         except Exception as exc:  # noqa: BLE001
             errors += 1
