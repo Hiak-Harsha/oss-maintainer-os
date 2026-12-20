@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new capability or enhancement for OSS Maintainer OS
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Opportunity
+      description: Describe the maintainer/contributor problem this solves.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, API, or UI change.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: How will we verify this feature is complete?
+    validations:
+      required: true
